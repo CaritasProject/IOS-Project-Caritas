@@ -1,4 +1,104 @@
-# Sistema de Ingresos - Cáritas de Monterrey, A.B.P.
+# Cáritas de Monterrey | Fundraising management for iPad and shared API
+
+**English** · [Español](#documentación-en-español) · [Demo](#demo) · [Architecture](#system-architecture) · [iPhone app](https://github.com/CaritasProject/Caritas-Telefonista-Recolector)
+
+The iPad app lets fundraising staff search donors, review payment and call history, track targets and generate reports. This repository also contains the Flask API used by both mobile apps. The working code lives in [ios](ios/) and [api](api/). The early navigation prototype is separate.
+
+Built by a student team at Tecnológico de Monterrey for Cáritas de Monterrey during TC2007B. The project addresses a practical problem for the fundraising team. Manual follow-up made donor history difficult to review and routine reports depended on IT staff. This is an academic prototype.
+
+## Demo
+
+https://github.com/user-attachments/assets/743ee049-87ca-42bf-88df-8ad266708fd9
+
+**30 seconds · Silent · Fictional records.** This edited walkthrough uses selected simulator screens from the team presentation. Donor details and payment history have been replaced. The screens show the iPad donor view, the iPhone call form and a collection appointment. A scheduled visit is still pending until a collector records the outcome.
+
+## System architecture
+
+```mermaid
+flowchart TB
+    A["iPad · Administrator"]
+    B["iPhone · Phone operator"]
+    C["iPhone · Collector"]
+    A -->|HTTP + JSON| F
+    B -->|HTTP + JSON| F
+    C -->|HTTP + JSON| F
+    F["Flask REST API · JWT session and route permissions"]
+    F --> D["Donor history and reporting"]
+    F --> E["Call and pledge service"]
+    F --> V["Scheduling and collections"]
+    D -->|pyodbc| S[("SQL Server")]
+    E -->|One transaction| S
+    V -->|pyodbc| S
+    classDef client fill:#E0F5F1,stroke:#14847B,color:#103C40
+    classDef api fill:#13324A,stroke:#13324A,color:#FFFFFF
+    classDef logic fill:#EEF3FF,stroke:#5376B0,color:#142D50
+    classDef db fill:#FFF2D6,stroke:#BA792A,color:#613A0F
+    class A,B,C client
+    class F api
+    class D,E,V logic
+    class S db
+```
+
+The three roles share two SwiftUI apps. Only Flask connects to SQL Server. The boxes below Flask represent code in the same backend process. Each client sends requests directly to the API.
+
+### What happens when a donor makes a pledge?
+
+1. The phone operator chooses a donor and submits `POST /donantes/{id}/llamadas`. The route checks the `TELEFONISTA` role and takes the operator ID from the authenticated session.
+2. A `PROMESA` requires commitment details. The API inserts the call and pledge in one SQL transaction. If either write fails, it rolls back both. A refusal (`RECHAZO`) or unanswered call (`NO_CONTESTO`) saves only the call.
+3. For cash or check, the operator can schedule a visit in a separate request. The API checks for an existing pending visit before it writes the collection and appointment together. An unsuccessful scheduling request does not undo the original pledge.
+4. The collector sees the daily route and records the visit outcome. The distinction between promised and collected amounts matters when reviewing fundraising progress.
+
+## Running the backend
+
+Use a development SQL Server database with the project schema, seeded lookup tables and test accounts. The setup below starts Flask. It does not provision the database or create user accounts. Keep credentials in an untracked local file and use synthetic records.
+
+Install Python 3.12 and a compatible Microsoft SQL Server ODBC driver. Run these commands from the repository root in a POSIX shell.
+
+```bash
+cd api
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+cp -n .env.example .env
+```
+
+Set the SQL Server connection values, `JWT_SECRETO` and `PEPPER` in `.env` for your development environment. See [configuration](api/core/config.py) for the complete settings. Use the same password pepper as your test accounts.
+
+```bash
+python -m flask --app main:crear_app run --port 5000
+# In a second terminal
+curl http://127.0.0.1:5000/salud
+```
+
+The health endpoint confirms Flask is running. It does not query SQL Server. To verify connectivity, sign in with a test account and load the donor list.
+
+### iPad setup
+
+Open [SistemaIngresos.xcodeproj](ios/SistemaIngresos.xcodeproj) in Xcode. Choose an iPad simulator in landscape, set `API_BASE_URL` in the Run scheme to your development API and run the app. The project targets iOS 17.0. For a physical device, use a reachable HTTPS development endpoint.
+
+### API reference
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /auth/login` | Start a session |
+| `GET /donantes` | Load the donor directory |
+| `GET /donantes/{id}` | Load payment and call history |
+| `GET /resumen/kpis` | Retrieve fundraising indicators |
+| `GET /metas` | Review targets |
+| `POST /reportes` | Configure a report |
+| `GET /reportes/{id}/archivo` | Retrieve a generated file |
+
+### Testing
+
+From `api/` with the virtual environment active, run `python -m unittest discover -s tests -v`. The [call tests](api/tests/test_llamadas.py) exercise role checks, identity handling, validation, successful commits and rollback. Database interactions are mocked. Run against an isolated test database separately to verify SQL compatibility.
+
+**Follow the implementation** · [Donor queries](api/routers/donantes.py) · [Call routes](api/routers/llamadas.py) · [Transaction logic](api/services/call_service.py) · [Visit scheduling](api/routers/visitas.py)
+
+---
+
+## Documentación en español
+
+### Sistema de Ingresos - Cáritas de Monterrey, A.B.P.
 
 App iOS (SwiftUI, iPad Pro horizontal) y API REST en Python para el área de
 **Procuración de Fondos**. Vista de **Administrador**. Base de datos: SQL Server.
@@ -8,7 +108,7 @@ El repositorio contiene dos cosas distintas:
 | Carpeta | Qué es | Estado |
 |---|---|---|
 | `Entrega1/` | Prototipo navegable: las 8 capturas del flujo encadenadas con `NavigationStack`. Sirve como referencia visual del diseño aprobado. | Terminado, no se modifica |
-| `ios/` + `api/` | El proyecto real. Por ahora **solo el esqueleto**: árbol de carpetas, archivos base y configuración de Git. | En construcción, sin lógica de negocio |
+| `ios/` + `api/` | Aplicación SwiftUI y API Flask compartida con la app de iPhone. | Prototipo académico con lógica de negocio |
 
 ---
 
